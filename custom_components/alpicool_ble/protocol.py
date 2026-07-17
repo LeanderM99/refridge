@@ -118,3 +118,52 @@ def parse_status(p: bytes) -> FridgeStatus:
         battery_percent=p[15], voltage=p[16] + p[17] / 10,
         zones=zones, raw=bytes(p),
     )
+
+
+CMD_BIND = 0x00
+CMD_QUERY = 0x01
+CMD_SET = 0x02
+CMD_RESET = 0x04
+CMD_SET_Z1 = 0x05
+CMD_SET_Z2 = 0x06
+
+
+def query_command() -> bytes:
+    return build_frame(CMD_QUERY)
+
+
+def bind_command() -> bytes:
+    return build_frame(CMD_BIND)
+
+
+def set_temp_command(zone: int, temp: int) -> bytes:
+    if zone not in (0, 1):
+        raise ValueError(f"zone must be 0 or 1, got {zone}")
+    return build_frame(CMD_SET_Z1 if zone == 0 else CMD_SET_Z2,
+                       (temp & 0xFF).to_bytes(1, "big"))
+
+
+def set_config_command(
+    status: FridgeStatus,
+    *,
+    locked: bool | None = None,
+    powered: bool | None = None,
+    eco_mode: bool | None = None,
+    battery_saver: int | None = None,
+) -> bytes:
+    """Re-encode last known config with overrides (cmd 0x02).
+
+    Single zone sends config bytes 0..13; dual zone 0..25. Telemetry
+    bytes (current temp, battery, voltage) are echoed as received —
+    the fridge ignores them, matching observed app behavior.
+    """
+    cfg = bytearray(status.raw[: 26 if status.dual_zone else 14])
+    if locked is not None:
+        cfg[0] = int(locked)
+    if powered is not None:
+        cfg[1] = int(powered)
+    if eco_mode is not None:
+        cfg[2] = int(eco_mode)
+    if battery_saver is not None:
+        cfg[3] = battery_saver
+    return build_frame(CMD_SET, bytes(cfg))

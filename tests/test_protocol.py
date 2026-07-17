@@ -2,6 +2,7 @@ import pytest
 from custom_components.alpicool_ble.protocol import (
     ProtocolError, FrameAccumulator, build_frame, parse_frame,
     FridgeStatus, parse_status,
+    bind_command, query_command, set_config_command, set_temp_command,
 )
 
 QUERY = bytes.fromhex("fefe03010200")
@@ -143,3 +144,38 @@ def test_parse_status_single_zone():
 def test_parse_status_too_short():
     with pytest.raises(ProtocolError):
         parse_status(b"\x00" * 10)
+
+
+def test_query_and_bind_commands():
+    assert query_command() == bytes.fromhex("fefe03010200")
+    assert bind_command() == bytes.fromhex("fefe030001ff")
+
+
+def test_set_temp_commands():
+    assert set_temp_command(0, -20) == build_frame(0x05, b"\xec")
+    assert set_temp_command(1, 4) == build_frame(0x06, b"\x04")
+    with pytest.raises(ValueError):
+        set_temp_command(2, 0)
+
+
+def test_set_config_roundtrip_dual():
+    _, payload = parse_frame(DUAL_FRAME)
+    status = parse_status(payload)
+    frame = set_config_command(status, eco_mode=False)
+    cmd, out = parse_frame(frame)
+    assert cmd == 0x02
+    # config block mirrors the status config bytes with run_mode flipped
+    assert out[2] == 0  # Max mode
+    assert out[0:2] == payload[0:2]          # locked, powered unchanged
+    assert out[3:18] == payload[3:18]        # saver..voltage-block region unchanged
+    assert out[18:26] == payload[18:26]      # zone2 config unchanged
+    assert len(out) == 26                    # dual-zone set payload: bytes 0..25
+
+
+def test_set_config_single_zone_length():
+    _, payload = parse_frame(SINGLE_FRAME)
+    status = parse_status(payload)
+    cmd, out = parse_frame(set_config_command(status, locked=True))
+    assert cmd == 0x02
+    assert out[0] == 1
+    assert len(out) == 14
