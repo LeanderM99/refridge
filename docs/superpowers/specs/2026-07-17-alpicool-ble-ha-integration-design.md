@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-17
 **Status:** Approved design
-**Reference device:** Hyckes HyFridge 65 (single zone), MAC `74:47:75:AF:3D:5F`, BLE name `A1-5F3DAF754774`
+**Reference device:** Hyckes HyFridge 65 Dual zone, MAC `74:47:75:AF:3D:5F`, BLE name `A1-5F3DAF754774`
 **Target platform:** Home Assistant OS on Raspberry Pi 4, onboard Bluetooth adapter
 
 ## Goal
@@ -17,9 +17,9 @@ A native Home Assistant custom integration (`custom_components/alpicool_ble`) th
   - `0x1237` — write/notify (mirrors 1236 in observed traffic)
 - Query frame `FE FE 03 01 02 00` returns a status frame.
 - Checksum: 2-byte big-endian sum of all preceding bytes (verified against capture).
-- Captured status frame (36 bytes):
+- Captured status frame (36 bytes, dual-zone layout):
   `fe fe 21 01 00 01 01 00 06 08 00 02 00 00 00 00 fe 00 02 64 1a 05 ec f4 ec 00 00 00 00 00 ed 00 03 00 07 6f`
-  Confirmed so far: byte4 locked=0, byte5 powered=1, byte6 run mode=Eco, plausible 100 (%) and 26.5 (V) at bytes 19–21. Frame is longer than the documented single-zone Alpicool frame; full byte map is established empirically during implementation (see Byte-mapping).
+  Decoded per the neftaly/klightspeed protocol docs and confirmed against reality (user verified compartment temps): locked=0, powered=1, run_mode=Eco, battery_saver=Low, zone1 target 6 °C (range 0..8), hysteresis 2, unit=°C, zone1 current 2 °C, battery 100 %, 26.5 V, zone2 target −20 °C (range −20..−12), zone2 current −19 °C. Trailing payload bytes `03 00` unknown (documented as such). Payload ≥ 28 bytes ⇒ dual-zone.
 - No physical bind button-press was required for the laptop to query; whether new clients need the bind command (cmd `0x00`) is determined during testing.
 
 ## Architecture
@@ -60,13 +60,14 @@ One HA device per fridge. All temperatures °C (protocol native); HA handles dis
 
 | Entity | Platform | Behavior |
 |---|---|---|
-| Fridge | `climate` | current temp, target temp, HVAC modes `off`/`cool` (fridge power), presets `Eco`/`Max` |
+| Zone 1 (fridge) | `climate` | current temp, target temp, HVAC modes `off`/`cool` (whole-fridge power), presets `Eco`/`Max` |
+| Zone 2 (freezer) | `climate` | same; created only when the status payload is dual-zone (≥ 28 bytes) |
 | Battery protection | `select` | Low / Medium / High |
 | Panel lock | `switch` | control-panel lock |
-| Compartment temperature | `sensor` | standalone for history/automations |
+| Zone 1 / Zone 2 temperature | `sensor` | standalone for history/automations |
 | Input voltage | `sensor`, diagnostic category | DC supply voltage |
 
-Target-temperature min/max come from the fridge's own reported limit bytes, not hardcoded.
+Target-temperature min/max come from the fridge's own reported per-zone limit bytes, not hardcoded. Power, run mode, battery protection, and lock are global (whole fridge) — turning either climate entity "off" powers the fridge off; documented in README. Zone count is auto-detected, so single-zone fridges are supported by the same code.
 
 ## Config flow
 
@@ -82,11 +83,11 @@ The Alpicool protocol's settings frame writes the full settings block (not per-f
 
 ## Byte-mapping (implementation step, laptop + real fridge)
 
-Because the observed frame (36 B) is longer than the documented single-zone layout, mapping is empirical:
-1. Start from the union of the three reference repos' layouts as hypothesis.
-2. Change one setting at a time (fridge panel or CLI), capture frames, diff bytes.
-3. Record the confirmed map as a table in `protocol.py` docstring + README; unknown bytes documented as unknown.
-4. Each confirmed behavior becomes a pytest fixture.
+The layout is documented in neftaly/esphome-alpicool `docs/protocol.md` and klightspeed/BrassMonkeyFridgeMonitor, and the captured frame decodes cleanly against it. Remaining live-validation work:
+1. Confirm set commands against the real fridge via the CLI harness before wiring into HA: `0x05`/`0x06` (zone setpoints, single int8 param) and `0x02` set-config (echo received config bytes, modify one field).
+2. Confirm whether bind (`0x00`, fridge shows "APP" + button press) is required for new clients.
+3. Handle the checksum×2 firmware quirk (accept both) and BLE fragmentation (frames split at 20-byte ATT MTU; reassemble by length field).
+4. Record the confirmed map in `protocol.py` docstrings + README; trailing unknown bytes documented as unknown. Each confirmed behavior becomes a pytest fixture.
 
 ## Error handling
 
@@ -103,7 +104,6 @@ Because the observed frame (36 B) is longer than the documented single-zone layo
 
 ## Out of scope
 
-- Dual-zone fridges (frame layout documented to make this addable later; zone-2 bytes recorded as unknown/reserved).
 - Powerpack battery percentage entity (byte exists, reads 100 without the accessory; documented, not exposed).
 - °F unit handling (protocol unit byte read but fixed to °C).
 - HACS default-store submission (repo is HACS-compatible; publishing is a later, separate step).
