@@ -3,6 +3,32 @@
 Frame: FE FE | len | cmd | payload | checksum (2B big-endian).
 len = bytes following the len field (cmd + payload + 2-byte checksum).
 checksum = sum of all preceding bytes; some firmwares send sum*2.
+
+Validated live against a Hyckes HyFridge 65 Dual zone (2026-07-17, see
+scripts/fridge_cli.py and .superpowers/sdd/task-4-report.md):
+
+- query_command / bind_command / set_temp_command (CMD 0x05 zone1, 0x06
+  zone2) all work exactly as encoded, with no bind required first: a
+  brand-new, never-bound BleakClient connection can query and set zone
+  temperatures immediately. bind_command() (CMD 0x00) is harmless and
+  optional on this firmware.
+- Quirk observed: writing CMD 0x05 (zone1 target) also overwrote the
+  zone2 target byte in the *next* status frame to mirror the new zone1
+  value, even though only zone1 was targeted. Writing CMD 0x06 (zone2
+  target) did NOT similarly affect zone1. Always re-verify both zones'
+  targets after any zone1 write and re-issue a zone2 write if it drifted.
+- set_config_command (CMD 0x02) was NOT observed to have any effect on
+  this real unit: eco_mode, locked, and battery_saver toggles were all
+  silently ignored across every payload variant tried (26-byte and
+  25-byte and 22-byte "telemetry-stripped" and 4-byte-minimal payloads;
+  doubled checksum; sending bind_command first). Write-with-response
+  failed outright with a GATT "Write Not Permitted" error, confirming
+  the characteristic only accepts write-without-response (as already
+  used elsewhere). The encoding below (26/14-byte echo-with-overrides)
+  matches the protocol documented by neftaly/esphome-alpicool, so it is
+  kept as the best-known implementation, but it is UNCONFIRMED against
+  real hardware for this unit/firmware and should be treated with
+  suspicion until a variant is found that actually takes effect.
 """
 from __future__ import annotations
 
