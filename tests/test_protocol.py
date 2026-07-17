@@ -53,3 +53,46 @@ def test_accumulator_handles_two_frames_and_garbage():
     acc = FrameAccumulator()
     out = acc.feed(b"\x00\x00" + f1 + f2)  # leading garbage skipped
     assert out == [f1, f2]
+
+
+def test_accumulator_retains_split_header_byte():
+    """Regression test: frame is dropped if header 0xFE 0xFE is split across feed() calls.
+
+    When feed(b'\x00\xfe') is called (garbage + first byte of header),
+    and next feed() starts with the second 0xfe, both halves should be retained.
+    """
+    frame = build_frame(0x01)
+    acc = FrameAccumulator()
+    # Feed garbage (0x00) followed by the first byte of the header (0xfe)
+    chunk1 = b"\x00\xfe"
+    out1 = acc.feed(chunk1)
+    assert out1 == [], "First chunk should not yield complete frame"
+
+    # Feed the rest of the frame (starting with second 0xfe)
+    chunk2 = frame[1:]
+    out2 = acc.feed(chunk2)
+    # Should successfully reconstruct the frame
+    assert out2 == [frame], f"Expected {[frame]}, got {out2}"
+
+
+def test_build_frame_with_large_payload_checksums_correctly():
+    """Regression test: checksum masking for large payloads.
+
+    build_frame must mask checksum to 16 bits like parse_frame does,
+    defensive against sum overflow.
+    """
+    # Create a large but valid payload (max 252 bytes for single-byte len field)
+    large_payload = bytes([0xFF] * 252)
+
+    # This should not raise OverflowError
+    frame = build_frame(0x01, large_payload)
+
+    # Verify the frame can be parsed back
+    cmd, payload = parse_frame(frame)
+    assert cmd == 0x01
+    assert payload == large_payload
+
+    # Verify checksum is masked to 16 bits (same as parse_frame does)
+    expected_sum = sum(frame[:-2]) & 0xFFFF
+    got_checksum = int.from_bytes(frame[-2:], "big")
+    assert got_checksum == expected_sum

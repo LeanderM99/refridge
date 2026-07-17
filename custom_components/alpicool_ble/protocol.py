@@ -15,7 +15,7 @@ class ProtocolError(Exception):
 
 def build_frame(cmd: int, payload: bytes = b"") -> bytes:
     body = HEADER + bytes([len(payload) + 3, cmd]) + payload
-    return body + sum(body).to_bytes(2, "big")
+    return body + (sum(body) & 0xFFFF).to_bytes(2, "big")
 
 
 def parse_frame(data: bytes) -> tuple[int, bytes]:
@@ -43,7 +43,12 @@ class FrameAccumulator:
         while True:
             start = self._buf.find(HEADER)
             if start < 0:
-                self._buf.clear()
+                # No full header found. Retain trailing 0xFE in case it's the first
+                # byte of the next frame's header split across feed() calls.
+                if self._buf and self._buf[-1] == HEADER[0]:
+                    self._buf = self._buf[-1:]
+                else:
+                    self._buf.clear()
                 break
             del self._buf[:start]
             if len(self._buf) < 3:
