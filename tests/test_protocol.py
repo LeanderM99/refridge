@@ -1,6 +1,7 @@
 import pytest
 from custom_components.alpicool_ble.protocol import (
     ProtocolError, FrameAccumulator, build_frame, parse_frame,
+    FridgeStatus, parse_status,
 )
 
 QUERY = bytes.fromhex("fefe03010200")
@@ -96,3 +97,49 @@ def test_build_frame_with_large_payload_checksums_correctly():
     expected_sum = sum(frame[:-2]) & 0xFFFF
     got_checksum = int.from_bytes(frame[-2:], "big")
     assert got_checksum == expected_sum
+
+
+# Captured live from Hyckes HyFridge 65 Dual zone, 2026-07-17
+DUAL_FRAME = bytes.fromhex(
+    "fefe21010001010006080002000000"
+    "00fe000264"
+    "1a05ecf4ec0000000000ed000300"
+    "076f"
+)
+# From neftaly/esphome-alpicool docs/protocol.md test vector
+SINGLE_FRAME = bytes.fromhex("fefe150100010000f114ec02000000000000f3640c03056c")
+
+
+def test_parse_status_dual_zone():
+    cmd, payload = parse_frame(DUAL_FRAME)
+    assert cmd == 0x01
+    s = parse_status(payload)
+    assert s.locked is False
+    assert s.powered is True
+    assert s.eco_mode is True
+    assert s.battery_saver == 0
+    assert s.fahrenheit is False
+    assert s.battery_percent == 100
+    assert s.voltage == pytest.approx(26.5)
+    assert len(s.zones) == 2
+    z1, z2 = s.zones
+    assert (z1.target, z1.current, z1.temp_max, z1.temp_min) == (6, 2, 8, 0)
+    assert z1.hysteresis == 2
+    assert (z2.target, z2.current, z2.temp_max, z2.temp_min) == (-20, -19, -12, -20)
+
+
+def test_parse_status_single_zone():
+    cmd, payload = parse_frame(SINGLE_FRAME)
+    s = parse_status(payload)
+    assert len(s.zones) == 1
+    z1 = s.zones[0]
+    assert (z1.target, z1.current, z1.temp_max, z1.temp_min) == (-15, -13, 20, -20)
+    assert s.powered is True
+    assert s.eco_mode is False
+    assert s.battery_percent == 100
+    assert s.voltage == pytest.approx(12.3)
+
+
+def test_parse_status_too_short():
+    with pytest.raises(ProtocolError):
+        parse_status(b"\x00" * 10)

@@ -6,6 +6,8 @@ checksum = sum of all preceding bytes; some firmwares send sum*2.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 HEADER = b"\xfe\xfe"
 
 
@@ -59,3 +61,60 @@ class FrameAccumulator:
             frames.append(bytes(self._buf[:total]))
             del self._buf[:total]
         return frames
+
+
+def _i8(b: int) -> int:
+    return b - 256 if b > 127 else b
+
+
+@dataclass(frozen=True)
+class ZoneStatus:
+    target: int
+    current: int
+    temp_max: int
+    temp_min: int
+    hysteresis: int
+    corrections: tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
+class FridgeStatus:
+    locked: bool
+    powered: bool
+    eco_mode: bool
+    battery_saver: int
+    start_delay: int
+    fahrenheit: bool
+    battery_percent: int
+    voltage: float
+    zones: tuple[ZoneStatus, ...]
+    raw: bytes
+
+    @property
+    def dual_zone(self) -> bool:
+        return len(self.zones) > 1
+
+
+def parse_status(p: bytes) -> FridgeStatus:
+    if len(p) < 18:
+        raise ProtocolError(f"status payload too short: {p.hex()}")
+    zone1 = ZoneStatus(
+        target=_i8(p[4]), current=_i8(p[14]),
+        temp_max=_i8(p[5]), temp_min=_i8(p[6]),
+        hysteresis=_i8(p[7]),
+        corrections=(_i8(p[10]), _i8(p[11]), _i8(p[12]), _i8(p[13])),
+    )
+    zones = (zone1,)
+    if len(p) >= 28:
+        zones += (ZoneStatus(
+            target=_i8(p[18]), current=_i8(p[26]),
+            temp_max=_i8(p[19]), temp_min=_i8(p[20]),
+            hysteresis=_i8(p[21]),
+            corrections=(_i8(p[22]), _i8(p[23]), _i8(p[24]), _i8(p[25])),
+        ),)
+    return FridgeStatus(
+        locked=bool(p[0]), powered=bool(p[1]), eco_mode=bool(p[2]),
+        battery_saver=p[3], start_delay=p[8], fahrenheit=bool(p[9]),
+        battery_percent=p[15], voltage=p[16] + p[17] / 10,
+        zones=zones, raw=bytes(p),
+    )
