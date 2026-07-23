@@ -1,0 +1,16 @@
+{
+  "domain": "alpicool_ble",
+  "name": "Alpicool BLE Fridge",
+  "codeowners": ["@leandermihm"],
+  "config_flow": true,
+  "bluetooth": [
+    { "service_uuid": "00001234-0000-1000-8000-00805f9b34fb", "connectable": true },
+    { "local_name": "A1-*", "connectable": true }
+  ],
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/leandermihm/refridge",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "0.1.0"
+}
