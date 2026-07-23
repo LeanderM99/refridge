@@ -34,9 +34,9 @@ scripts/fridge_cli.py and .superpowers/sdd/task-4-report.md):
   Dual zone), followed by a single trailing 0x00 pad byte. This
   encoding is DECOMPILED-VERIFIED (matches the real app's bytecode
   exactly) AND live-confirmed on the real HyFridge 65 Dual zone
-  (2026-07-23): eco off/on, lock on/off, and battery-saver low/mid each
-  took effect and read back correctly, every change restored to
-  baseline. The exact 25-byte frames sent are in
+  (2026-07-23): power off/on, eco off/on, lock on/off, and battery-saver
+  low/mid each took effect and read back correctly, every change
+  restored to baseline. The exact 25-byte frames sent are in
   .superpowers/sdd/task-4-report.md. See `set_config_command` docstring
   for the byte layout.
 """
@@ -220,7 +220,7 @@ def set_config_command(
 
     This encoding is decompiled-verified against the app's bytecode
     AND live-validated against the real HyFridge 65 Dual zone on
-    2026-07-23 (eco/lock/battery-saver each applied and read back
+    2026-07-23 (power/eco/lock/battery-saver each applied and read back
     correctly; see protocol.py module docstring).
     """
     base = bytearray(status.raw[:14])
