@@ -31,6 +31,9 @@
         "state": { "low": "Low", "medium": "Medium", "high": "High" }
       }
     },
-    "switch": { "panel_lock": { "name": "Panel lock" } }
+    "switch": {
+      "power": { "name": "Power" },
+      "panel_lock": { "name": "Panel lock" }
+    }
   }
 }

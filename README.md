@@ -12,9 +12,10 @@ A native Home Assistant integration for **Alpicool-protocol Bluetooth Low Energy
 | Zone temperature | `sensor` | Per-zone current temperature (°C). |
 | Input voltage | `sensor` | Supply voltage (diagnostic). |
 | Battery protection | `select` | Low / Medium / High cut-off. |
+| Power | `switch` | Turns the whole appliance on/off. |
 | Panel lock | `switch` | Locks the fridge's physical buttons. |
 
-Power on/off and Eco/Max mode are exposed through the climate entity (HVAC mode and preset). Note these are **global to the appliance**, not per zone — toggling them on one climate entity affects the whole fridge.
+Power on/off is also exposed through the climate entity (HVAC mode), and Eco/Max through its preset. Note these are **global to the appliance**, not per zone — toggling them on one climate entity affects the whole fridge.
 
 ## Requirements
 
@@ -49,6 +50,7 @@ That's it — the device and its entities appear automatically.
 - **Zone-1 write quirk:** on the reference firmware, writing the **zone-1** target also mirrors that value into the zone-2 target byte in the *next* status read. The integration re-reads after every write, and setting zone 2 afterwards corrects it; if you script rapid zone-1 changes, re-assert zone 2 as needed.
 - **Out of scope:** Powerpack battery percentage, °F display unit, `run_mode` start-delay, and temperature-correction offsets are parsed but not surfaced as entities.
 - **One connection:** while HA is connected the phone app cannot connect (expected — BLE is point-to-point).
+- **Night mode is not exposed over BLE.** The fridge's physical "night mode" (long-press power → display blanks, compressor drops to minimum) is handled entirely by the local controller. Verified on real hardware: the status frame is byte-for-byte identical with night mode on vs. off, and neither the vendor app nor any reference implementation exposes it — so there is nothing to read or write. The manual equates it with **Eco** ("Eco function for power saving or night mode to reduce noise"), which *is* controllable via the climate Eco preset.
 
 ## Protocol reference
 

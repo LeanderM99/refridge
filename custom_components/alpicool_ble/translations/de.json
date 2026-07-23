@@ -31,6 +31,9 @@
         "state": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch" }
       }
     },
-    "switch": { "panel_lock": { "name": "Tastensperre" } }
+    "switch": {
+      "power": { "name": "Ein/Aus" },
+      "panel_lock": { "name": "Tastensperre" }
+    }
   }
 }
