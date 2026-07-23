@@ -1,0 +1,19 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "title": "Alpicool-BLE-Kühlbox einrichten",
+        "description": "{name} einrichten? Die Hersteller-App muss geschlossen sein — die Kühlbox erlaubt nur eine Bluetooth-Verbindung gleichzeitig."
+      },
+      "user": {
+        "title": "Kühlbox auswählen",
+        "data": { "address": "Gerät" }
+      }
+    },
+    "abort": {
+      "already_configured": "Gerät ist bereits eingerichtet",
+      "no_devices_found": "Keine Alpicool-Kühlboxen in der Nähe gefunden"
+    }
+  }
+}

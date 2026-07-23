@@ -1,0 +1,19 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "title": "Set up Alpicool BLE fridge",
+        "description": "Set up {name}? The manufacturer's phone app must be closed — the fridge accepts only one Bluetooth connection at a time."
+      },
+      "user": {
+        "title": "Select fridge",
+        "data": { "address": "Device" }
+      }
+    },
+    "abort": {
+      "already_configured": "Device is already configured",
+      "no_devices_found": "No Alpicool-protocol fridges found nearby"
+    }
+  }
+}
