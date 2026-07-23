@@ -15,5 +15,22 @@
       "already_configured": "Gerät ist bereits eingerichtet",
       "no_devices_found": "Keine Alpicool-Kühlboxen in der Nähe gefunden"
     }
+  },
+  "entity": {
+    "climate": {
+      "fridge": { "name": "Kühlbox" },
+      "zone": { "name": "Zone {zone}" }
+    },
+    "sensor": {
+      "zone_temperature": { "name": "Temperatur Zone {zone}" },
+      "input_voltage": { "name": "Eingangsspannung" }
+    },
+    "select": {
+      "battery_saver": {
+        "name": "Batterieschutz",
+        "state": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch" }
+      }
+    },
+    "switch": { "panel_lock": { "name": "Tastensperre" } }
   }
 }
