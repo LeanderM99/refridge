@@ -161,15 +161,41 @@ def test_set_temp_commands():
 def test_set_config_roundtrip_dual():
     _, payload = parse_frame(DUAL_FRAME)
     status = parse_status(payload)
+    assert status.model == 3
+    assert status.hot_target == 0
     frame = set_config_command(status, eco_mode=False)
     cmd, out = parse_frame(frame)
     assert cmd == 0x02
-    # config block mirrors the status config bytes with run_mode flipped
+    # Layout reverse-engineered from the real app's encodeSetOthers():
+    # base 14 bytes (config, run_mode flipped) + zone2 limits (8) +
+    # hot_target + model + 0x00 pad = 25 bytes total (NOT a raw echo).
+    assert len(out) == 25
     assert out[2] == 0  # Max mode
-    assert out[0:2] == payload[0:2]          # locked, powered unchanged
-    assert out[3:18] == payload[3:18]        # saver..voltage-block region unchanged
-    assert out[18:26] == payload[18:26]      # zone2 config unchanged
-    assert len(out) == 26                    # dual-zone set payload: bytes 0..25
+    assert out[0:2] == payload[0:2]      # locked, powered unchanged
+    assert out[3:14] == payload[3:14]    # saver..zone1 corrections unchanged
+    assert out[14:22] == payload[18:26]  # zone2 target/max/min/hyst/corrections
+    assert out[22] == payload[29]        # hot_target
+    assert out[23] == payload[28]        # model
+    assert out[24] == 0x00               # trailing pad byte
+
+
+def test_set_config_matches_live_confirmed_frame():
+    # Ground truth: this exact 0x02 frame was sent to the real HyFridge 65
+    # Dual zone on 2026-07-23 and DID flip eco True->False (read back
+    # correctly). Baseline status payload captured immediately before the
+    # write; keep this test byte-exact so the wire format can never
+    # silently regress away from what the hardware accepted.
+    baseline = bytes.fromhex(
+        "000101000608000200000000fe000164"  # bytes 0..15
+        "1b03ecf4ec0000000000ec000300"      # bytes 16..29
+    )
+    assert len(baseline) == 30
+    status = parse_status(baseline)
+    assert status.eco_mode is True
+    frame = set_config_command(status, eco_mode=False)
+    assert frame == bytes.fromhex(
+        "fefe1c02000100000608000200000000fe00ecf4ec000000000000030005f8"
+    )
 
 
 def test_set_config_single_zone_length():

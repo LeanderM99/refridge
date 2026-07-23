@@ -18,17 +18,27 @@ scripts/fridge_cli.py and .superpowers/sdd/task-4-report.md):
   target) did NOT similarly affect zone1. Always re-verify both zones'
   targets after any zone1 write and re-issue a zone2 write if it drifted.
 - set_config_command (CMD 0x02) was NOT observed to have any effect on
-  this real unit: eco_mode, locked, and battery_saver toggles were all
-  silently ignored across every payload variant tried (26-byte and
-  25-byte and 22-byte "telemetry-stripped" and 4-byte-minimal payloads;
-  doubled checksum; sending bind_command first). Write-with-response
-  failed outright with a GATT "Write Not Permitted" error, confirming
-  the characteristic only accepts write-without-response (as already
-  used elsewhere). The encoding below (26/14-byte echo-with-overrides)
-  matches the protocol documented by neftaly/esphome-alpicool, so it is
-  kept as the best-known implementation, but it is UNCONFIRMED against
-  real hardware for this unit/firmware and should be treated with
-  suspicion until a variant is found that actually takes effect.
+  this real unit across probe rounds 1-2: every payload tried was a
+  variant of "echo the raw status bytes back with overrides" (26/25/22/
+  14/4-byte lengths, doubled checksum, char 1235 vs 1237, response T/F,
+  fragmented, bind-first). All were silently ignored. Root cause found
+  2026-07-17 by decompiling the real Hyckes Android app (React
+  Native + Hermes bytecode, extracted via `hbc-decompiler`): the app's
+  `encodeSetOthers()` does NOT echo the raw status payload. For a
+  dual-zone unit it builds a genuinely different 25-byte layout that
+  replaces the interleaved telemetry bytes (leftCurrent/batPercent/
+  voltage at status offsets 14-17, rightCurrent/runningStatus at 26-27)
+  with zone2's max/min limits plus two extra fields never previously
+  wired up: `hotTarget` (status offset 29) and `model` (status offset
+  28, a device-type discriminator; observed as 3 on this HyFridge 65
+  Dual zone), followed by a single trailing 0x00 pad byte. This
+  encoding is DECOMPILED-VERIFIED (matches the real app's bytecode
+  exactly) AND live-confirmed on the real HyFridge 65 Dual zone
+  (2026-07-23): eco off/on, lock on/off, and battery-saver low/mid each
+  took effect and read back correctly, every change restored to
+  baseline. The exact 25-byte frames sent are in
+  .superpowers/sdd/task-4-report.md. See `set_config_command` docstring
+  for the byte layout.
 """
 from __future__ import annotations
 
@@ -114,6 +124,8 @@ class FridgeStatus:
     battery_percent: int
     voltage: float
     zones: tuple[ZoneStatus, ...]
+    model: int | None
+    hot_target: int | None
     raw: bytes
 
     @property
@@ -131,6 +143,7 @@ def parse_status(p: bytes) -> FridgeStatus:
         corrections=(_i8(p[10]), _i8(p[11]), _i8(p[12]), _i8(p[13])),
     )
     zones = (zone1,)
+    model = hot_target = None
     if len(p) >= 28:
         zones += (ZoneStatus(
             target=_i8(p[18]), current=_i8(p[26]),
@@ -138,11 +151,16 @@ def parse_status(p: bytes) -> FridgeStatus:
             hysteresis=_i8(p[21]),
             corrections=(_i8(p[22]), _i8(p[23]), _i8(p[24]), _i8(p[25])),
         ),)
+        # p[27] = runningStatus, not modeled (unused by any known client).
+        if len(p) >= 29:
+            model = _i8(p[28])
+        if len(p) >= 30:
+            hot_target = _i8(p[29])
     return FridgeStatus(
         locked=bool(p[0]), powered=bool(p[1]), eco_mode=bool(p[2]),
         battery_saver=p[3], start_delay=p[8], fahrenheit=bool(p[9]),
         battery_percent=p[15], voltage=p[16] + p[17] / 10,
-        zones=zones, raw=bytes(p),
+        zones=zones, model=model, hot_target=hot_target, raw=bytes(p),
     )
 
 
@@ -179,17 +197,57 @@ def set_config_command(
 ) -> bytes:
     """Re-encode last known config with overrides (cmd 0x02).
 
-    Single zone sends config bytes 0..13; dual zone 0..25. Telemetry
-    bytes (current temp, battery, voltage) are echoed as received —
-    the fridge ignores them, matching observed app behavior.
+    Byte layout reverse-engineered 2026-07-17 from the real Hyckes
+    Android app (`encodeSetOthers()` in its React Native/Hermes bundle,
+    decompiled with hbc-decompiler) — NOT an echo of the raw status
+    payload, which is what every earlier (failed) attempt assumed:
+
+    - Single zone (status.model == 1): 14 bytes, byte-for-byte the
+      same as status bytes 0..13 (locked, powered, run_mode,
+      battery_saver, zone1 target/max/min/hysteresis, start_delay,
+      unit, zone1 corrections x4).
+    - Dual zone, status.model in 0..8 (all known real units, e.g. this
+      HyFridge 65 Dual zone reports model == 3): the same 14 bytes,
+      followed by zone2's target/max/min/hysteresis/corrections x4
+      (status bytes 18..25 — note this is zone2's *limits*, not the
+      telemetry bytes 14..17/26..27 that a naive raw-echo would send),
+      then `hot_target` (status byte 29), `model` (status byte 28),
+      and a single 0x00 pad byte. Total 25 bytes.
+    - Dual zone, status.model >= 9: the app appends a further 9 bytes
+      (runningStatus, a `sleep` field we don't parse, 7 zero pad
+      bytes) that aren't reverse-engineered here — raises
+      NotImplementedError rather than guess.
+
+    This encoding is decompiled-verified against the app's bytecode
+    AND live-validated against the real HyFridge 65 Dual zone on
+    2026-07-23 (eco/lock/battery-saver each applied and read back
+    correctly; see protocol.py module docstring).
     """
-    cfg = bytearray(status.raw[: 26 if status.dual_zone else 14])
+    base = bytearray(status.raw[:14])
     if locked is not None:
-        cfg[0] = int(locked)
+        base[0] = int(locked)
     if powered is not None:
-        cfg[1] = int(powered)
+        base[1] = int(powered)
     if eco_mode is not None:
-        cfg[2] = int(eco_mode)
+        base[2] = int(eco_mode)
     if battery_saver is not None:
-        cfg[3] = battery_saver
-    return build_frame(CMD_SET, bytes(cfg))
+        base[3] = battery_saver
+
+    if not status.dual_zone:
+        return build_frame(CMD_SET, bytes(base))
+
+    model = status.model if status.model is not None else 0
+    if model == 1:
+        payload = bytes(base)
+    elif model < 9:
+        zone2_limits = status.raw[18:26]  # target,max,min,hyst,corr x4
+        hot_target = status.raw[29] if len(status.raw) > 29 else 0
+        model_byte = status.raw[28] if len(status.raw) > 28 else model & 0xFF
+        payload = bytes(base) + bytes(zone2_limits) + bytes([hot_target, model_byte, 0x00])
+    else:
+        raise NotImplementedError(
+            f"set_config_command: status.model={model} (>=9) needs an extra "
+            "runningStatus/sleep tail not yet reverse-engineered from the app "
+            "(see encodeSetOthers's model>=9 branch); unsupported for now."
+        )
+    return build_frame(CMD_SET, payload)
